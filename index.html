@@ -1,0 +1,1563 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#1E2A26">
+<link rel="icon" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ledger">
+<title>Ledger — Expense &amp; Income Tracker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
+
+  :root{
+    --paper:#EDF1E8;
+    --paper-deep:#E3E9DD;
+    --card:#F8FAF5;
+    --line:#CBD5C2;
+    --line-soft:#DEE5D6;
+    --ink:#1E2A26;
+    --ink-soft:#5B6B62;
+    --ink-faint:#8A988E;
+    --debit:#A63D33;
+    --debit-bg:#F5E4E1;
+    --credit:#2C6B4C;
+    --credit-bg:#E1EEE4;
+    --stamp:#B07C22;
+    --stamp-bg:#F3E7CE;
+    --radius:10px;
+    --mono: 'IBM Plex Mono', ui-monospace, monospace;
+    --sans: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--paper);
+    color:var(--ink);
+    font-family:var(--sans);
+    font-size:15px;
+    line-height:1.4;
+    min-height:100vh;
+    padding-bottom:74px;
+  }
+  ::selection{background:var(--stamp-bg);}
+
+  /* ---------- Top bar ---------- */
+  .topbar{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:16px 18px 10px;
+  }
+  .brand{display:flex;flex-direction:column;}
+  .brand .eyebrow{
+    font-family:var(--mono); font-size:10.5px; letter-spacing:.14em; text-transform:uppercase;
+    color:var(--ink-faint); margin-bottom:2px;
+  }
+  .brand h1{
+    font-family:var(--mono); font-size:22px; font-weight:700; margin:0; letter-spacing:-.01em;
+  }
+  .gear-btn{
+    width:38px;height:38px;border-radius:50%;border:1px solid var(--line);
+    background:var(--card); display:flex;align-items:center;justify-content:center;
+    color:var(--ink-soft); cursor:pointer;
+  }
+  .gear-btn:active{background:var(--paper-deep);}
+
+  /* ---------- Passbook signature strip ---------- */
+  .passbook{
+    margin:6px 18px 16px;
+    background:var(--card);
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    position:relative;
+    overflow:hidden;
+    display:flex;
+  }
+  .passbook::before{
+    content:"";
+    position:absolute; left:0; top:0; bottom:0; width:14px;
+    background-image: radial-gradient(circle at 7px 10px, var(--paper) 4.5px, transparent 4.6px);
+    background-size:14px 20px;
+    background-repeat:repeat-y;
+  }
+  .pb-col{flex:1; padding:14px 14px 14px 22px; position:relative;}
+  .pb-col + .pb-col{border-left:1px dashed var(--line);}
+  .pb-label{font-family:var(--mono); font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--ink-faint);}
+  .pb-amt{font-family:var(--mono); font-size:19px; font-weight:600; margin-top:4px;}
+  .pb-amt.debit{color:var(--debit);}
+  .pb-amt.credit{color:var(--credit);}
+  .pb-amt.net{color:var(--ink);}
+  .stamp-tag{
+    position:absolute; top:8px; right:10px;
+    font-family:var(--mono); font-size:9px; color:var(--stamp);
+    border:1px solid var(--stamp); border-radius:20px; padding:1px 7px;
+    transform:rotate(-6deg); letter-spacing:.06em;
+  }
+
+  /* ---------- Tabs ---------- */
+  main{padding:0 18px 24px;}
+  .tab{display:none;}
+  .tab.active{display:block; animation:fade .18s ease;}
+  @keyframes fade{from{opacity:0} to{opacity:1}}
+
+  .card{
+    background:var(--card); border:1px solid var(--line); border-radius:var(--radius);
+    padding:16px; margin-bottom:14px;
+  }
+  .card h2{
+    font-family:var(--mono); font-size:13px; text-transform:uppercase; letter-spacing:.08em;
+    margin:0 0 12px; color:var(--ink-soft); display:flex; align-items:center; gap:8px;
+  }
+  .card h2::before{content:""; width:14px;height:2px;background:var(--stamp); display:inline-block;}
+
+  /* ---------- Form ---------- */
+  .field{margin-bottom:14px;}
+  .field label{
+    display:block; font-size:11.5px; font-weight:600; color:var(--ink-soft);
+    text-transform:uppercase; letter-spacing:.05em; margin-bottom:6px;
+  }
+  .field input, .field select, .field textarea{
+    width:100%; padding:11px 12px; border:1px solid var(--line); border-radius:8px;
+    background:#fff; color:var(--ink); font-family:var(--sans); font-size:15px;
+  }
+  .field input:focus, .field select:focus, .field textarea:focus{
+    outline:2px solid var(--stamp); outline-offset:0; border-color:var(--stamp);
+  }
+  .field textarea{resize:vertical; min-height:44px;}
+  .row2{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+
+  .type-toggle{display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; margin-bottom:14px;}
+  .type-toggle button{
+    flex:1; padding:11px; border:none; background:#fff; font-family:var(--sans); font-weight:600;
+    font-size:14px; color:var(--ink-soft); cursor:pointer;
+  }
+  .type-toggle button.sel-expense{background:var(--debit-bg); color:var(--debit);}
+  .type-toggle button.sel-income{background:var(--credit-bg); color:var(--credit);}
+  .type-toggle button.sel-transfer{background:var(--stamp-bg); color:var(--stamp);}
+  .type-toggle button + button{border-left:1px solid var(--line);}
+  .transfer-arrow-row{display:flex; align-items:center; gap:8px;}
+  .transfer-arrow-row .arrow-glyph{font-size:18px; color:var(--ink-faint); padding-top:18px;}
+
+  .field-inline-add{display:flex; gap:8px;}
+  .field-inline-add select{flex:1;}
+  .mini-btn{
+    border:1px solid var(--line); background:#fff; border-radius:8px; padding:0 12px;
+    font-size:18px; color:var(--ink-soft); cursor:pointer; line-height:1;
+  }
+  .mini-btn:active{background:var(--paper-deep);}
+
+  .btn-primary{
+    width:100%; padding:13px; border:none; border-radius:8px; background:var(--ink);
+    color:var(--paper); font-family:var(--mono); font-weight:600; font-size:14.5px;
+    letter-spacing:.03em; cursor:pointer; margin-top:4px;
+  }
+  .btn-primary:active{opacity:.85;}
+  .btn-secondary{
+    width:100%; padding:12px; border:1px solid var(--line); border-radius:8px; background:#fff;
+    color:var(--ink); font-family:var(--sans); font-weight:600; font-size:14px; cursor:pointer;
+  }
+  .btn-ghost{
+    border:none; background:none; color:var(--ink-soft); font-family:var(--sans); font-size:13px;
+    text-decoration:underline; cursor:pointer; padding:6px 0;
+  }
+
+  /* ---------- Register table ---------- */
+  .filters{display:flex; gap:8px; overflow-x:auto; padding-bottom:2px; margin-bottom:12px;}
+  .filters select, .filters input{
+    font-family:var(--sans); font-size:13px; padding:8px 10px; border:1px solid var(--line);
+    border-radius:20px; background:#fff; color:var(--ink-soft); flex:0 0 auto;
+  }
+  .ledger-rows{border-top:1px solid var(--line);}
+  .ledger-row{
+    display:flex; align-items:stretch; border-bottom:1px solid var(--line-soft);
+    position:relative; padding-left:10px;
+  }
+  .ledger-row::before{
+    content:""; position:absolute; left:0; top:0; bottom:0; width:4px;
+  }
+  .ledger-row.expense::before{background:var(--debit);}
+  .ledger-row.income::before{background:var(--credit);}
+  .ledger-row.transfer::before{background:var(--stamp);}
+  .lr-main{flex:1; padding:11px 8px 11px 6px; min-width:0;}
+  .lr-top{display:flex; justify-content:space-between; gap:8px;}
+  .lr-ledger{font-weight:600; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .lr-amt{font-family:var(--mono); font-weight:600; font-size:14.5px; white-space:nowrap;}
+  .lr-amt.expense{color:var(--debit);}
+  .lr-amt.income{color:var(--credit);}
+  .lr-amt.transfer{color:var(--stamp);}
+  .lr-sub{display:flex; justify-content:space-between; gap:8px; margin-top:3px;}
+  .lr-meta{font-size:11.5px; color:var(--ink-faint); font-family:var(--mono);}
+  .lr-narration{font-size:12px; color:var(--ink-soft); margin-top:3px;}
+  .lr-actions{display:flex; align-items:center; gap:4px; padding-right:4px;}
+  .icon-btn{
+    border:none; background:none; color:var(--ink-faint); font-size:13px; cursor:pointer;
+    padding:6px 7px; border-radius:6px; font-family:var(--sans);
+  }
+  .icon-btn.danger{color:var(--debit);}
+  .icon-btn.confirming{background:var(--debit-bg); color:var(--debit); font-weight:700;}
+  .empty-state{
+    text-align:center; padding:36px 12px; color:var(--ink-faint); font-size:13.5px;
+  }
+
+  /* ---------- Data tables (summary/export) ---------- */
+  table.datatable{width:100%; border-collapse:collapse; font-size:13px;}
+  table.datatable th{
+    text-align:left; font-family:var(--mono); font-size:10.5px; text-transform:uppercase;
+    letter-spacing:.05em; color:var(--ink-faint); padding:6px 6px; border-bottom:1px solid var(--line);
+  }
+  table.datatable td{padding:8px 6px; border-bottom:1px solid var(--line-soft); vertical-align:top;}
+  table.datatable td.num{font-family:var(--mono); text-align:right; white-space:nowrap;}
+  table.datatable tr.total-row td{font-weight:700; border-top:1.5px solid var(--ink); border-bottom:none;}
+  .amt-debit{color:var(--debit);}
+  .amt-credit{color:var(--credit);}
+  .table-scroll{overflow-x:auto;}
+  .budget-input{
+    width:92px; padding:5px 7px; font-family:var(--mono); text-align:right;
+    border:1px solid var(--line); border-radius:6px; font-size:12.5px; background:#fff; color:var(--ink);
+  }
+  .budget-input:focus{outline:2px solid var(--stamp); border-color:var(--stamp);}
+  .pct-bar-wrap{width:56px; height:6px; background:var(--line-soft); border-radius:4px; overflow:hidden; display:inline-block; vertical-align:middle; margin-right:6px;}
+  .pct-bar{height:100%; display:block;}
+
+  /* ---------- Bottom nav ---------- */
+  .bottomnav{
+    position:fixed; left:0; right:0; bottom:0; background:var(--card);
+    border-top:1px solid var(--line); display:flex; z-index:40;
+    padding-bottom:env(safe-area-inset-bottom);
+  }
+  .bottomnav button{
+    flex:1; border:none; background:none; padding:10px 4px 8px; cursor:pointer;
+    display:flex; flex-direction:column; align-items:center; gap:3px;
+    color:var(--ink-faint); font-family:var(--sans); font-size:10.5px; font-weight:600;
+  }
+  .bottomnav button.active{color:var(--ink);}
+  .bottomnav button .nav-dot{
+    width:5px;height:5px;border-radius:50%;background:transparent;
+  }
+  .bottomnav button.active .nav-dot{background:var(--stamp);}
+  .bottomnav svg{width:20px;height:20px;}
+
+  /* ---------- Modal ---------- */
+  .modal-overlay{
+    position:fixed; inset:0; background:rgba(20,26,22,.45); z-index:60;
+    display:flex; align-items:flex-end; justify-content:center;
+  }
+  .modal-overlay.hidden{display:none;}
+  .modal-sheet{
+    background:var(--paper); width:100%; max-width:480px; border-radius:16px 16px 0 0;
+    max-height:88vh; overflow-y:auto; padding:18px 18px calc(18px + env(safe-area-inset-bottom));
+  }
+  .modal-sheet-head{display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;}
+  .modal-sheet-head h3{font-family:var(--mono); font-size:15px; margin:0;}
+  .modal-close{border:none; background:none; font-size:20px; color:var(--ink-faint); cursor:pointer; padding:4px 8px;}
+  .taglist{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px;}
+  .tag{
+    display:flex; align-items:center; gap:6px; background:#fff; border:1px solid var(--line);
+    border-radius:20px; padding:6px 6px 6px 12px; font-size:13px;
+  }
+  .tag button{border:none;background:none;color:var(--debit); cursor:pointer; font-size:14px; padding:2px 6px;}
+  .settings-section{margin-bottom:20px;}
+  .settings-section h4{
+    font-family:var(--mono); font-size:11px; text-transform:uppercase; letter-spacing:.06em;
+    color:var(--ink-soft); margin:0 0 8px;
+  }
+
+  .hidden{display:none !important;}
+
+  .toast{
+    position:fixed; left:50%; bottom:86px; transform:translateX(-50%);
+    background:var(--ink); color:var(--paper); padding:10px 18px; border-radius:20px;
+    font-size:13px; z-index:80; opacity:0; transition:opacity .25s ease; pointer-events:none;
+    max-width:86%; text-align:center;
+  }
+  .toast.show{opacity:1;}
+
+  .note{
+    font-size:12px; color:var(--ink-soft); background:var(--stamp-bg); border:1px solid var(--stamp);
+    border-radius:8px; padding:10px 12px; margin-bottom:14px; line-height:1.5;
+  }
+  .loading-screen{
+    position:fixed; inset:0; background:var(--paper); z-index:100;
+    display:flex; align-items:center; justify-content:center; flex-direction:column; gap:10px;
+  }
+  .loading-screen span{font-family:var(--mono); color:var(--ink-soft); font-size:13px;}
+</style>
+</head>
+<body>
+
+<div id="loadingScreen" class="loading-screen">
+  <span id="loadingMsg">Opening ledger…</span>
+</div>
+
+<div class="topbar">
+  <div class="brand">
+    <div class="eyebrow">Voucher Register</div>
+    <h1>Ledger</h1>
+  </div>
+  <button class="gear-btn" id="btnSettings" aria-label="Settings">⚙</button>
+</div>
+
+<div class="passbook" id="passbook">
+  <div class="pb-col">
+    <div class="pb-label">Income</div>
+    <div class="pb-amt credit" id="sumIncome">₹0.00</div>
+  </div>
+  <div class="pb-col">
+    <div class="pb-label">Expense</div>
+    <div class="pb-amt debit" id="sumExpense">₹0.00</div>
+  </div>
+  <div class="pb-col">
+    <span class="stamp-tag" id="netStampTag">NET</span>
+    <div class="pb-label">Balance</div>
+    <div class="pb-amt net" id="sumNet">₹0.00</div>
+  </div>
+</div>
+
+<main>
+
+  <!-- ADD TAB -->
+  <section class="tab active" id="tab-add">
+    <div class="card">
+      <h2>New Entry</h2>
+      <div class="type-toggle" id="typeToggle">
+        <button type="button" data-type="Expense" class="sel-expense">Expense</button>
+        <button type="button" data-type="Income">Income</button>
+        <button type="button" data-type="Transfer">Transfer</button>
+      </div>
+
+      <form id="entryForm">
+        <div class="row2">
+          <div class="field">
+            <label for="f-date">Date</label>
+            <input type="date" id="f-date" required>
+          </div>
+          <div class="field">
+            <label for="f-amount">Amount (₹)</label>
+            <input type="number" id="f-amount" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required>
+          </div>
+        </div>
+
+        <div class="field" id="ledgerFieldWrap">
+          <label for="f-ledger">Ledger / Category</label>
+          <div class="field-inline-add">
+            <select id="f-ledger" required></select>
+            <button type="button" class="mini-btn" id="btnAddLedgerQuick" aria-label="Add category">+</button>
+          </div>
+        </div>
+
+        <div class="field" id="modeFieldWrap">
+          <label for="f-mode">Mode of Payment</label>
+          <div class="field-inline-add">
+            <select id="f-mode" required></select>
+            <button type="button" class="mini-btn" id="btnAddModeQuick" aria-label="Add mode">+</button>
+          </div>
+        </div>
+
+        <div class="field hidden" id="transferFieldWrap">
+          <label>Transfer Between Modes</label>
+          <div class="transfer-arrow-row">
+            <div class="field" style="flex:1;margin-bottom:0;">
+              <label for="f-frommode" style="font-size:10.5px;">From</label>
+              <select id="f-frommode"></select>
+            </div>
+            <span class="arrow-glyph">→</span>
+            <div class="field" style="flex:1;margin-bottom:0;">
+              <label for="f-tomode" style="font-size:10.5px;">To</label>
+              <select id="f-tomode"></select>
+            </div>
+          </div>
+        </div>
+
+        <div class="field" id="partyFieldWrap">
+          <label for="f-party">Party Name <span style="text-transform:none;font-weight:400;">(optional)</span></label>
+          <input type="text" id="f-party" placeholder="e.g. ABC Enterprises">
+        </div>
+
+        <div class="field">
+          <label for="f-narration">Narration <span style="text-transform:none;font-weight:400;">(optional — auto-filled if blank)</span></label>
+          <textarea id="f-narration" placeholder="Being…"></textarea>
+        </div>
+
+        <button type="submit" class="btn-primary" id="btnSubmitEntry">Save Entry</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- REGISTER TAB -->
+  <section class="tab" id="tab-register">
+    <div class="card">
+      <h2>Register</h2>
+      <div class="filters">
+        <select id="filterType">
+          <option value="All">All types</option>
+          <option value="Expense">Expense</option>
+          <option value="Income">Income</option>
+          <option value="Transfer">Transfer</option>
+        </select>
+        <select id="filterMode"><option value="All">All modes</option></select>
+        <input type="date" id="filterFrom">
+        <input type="date" id="filterTo">
+      </div>
+      <div id="registerList" class="ledger-rows"></div>
+    </div>
+  </section>
+
+  <!-- SUMMARY TAB -->
+  <section class="tab" id="tab-summary">
+    <div class="card">
+      <h2>Overview</h2>
+      <div class="table-scroll">
+        <table class="datatable" id="overviewTable"></table>
+      </div>
+    </div>
+    <div class="card">
+      <h2>By Category</h2>
+      <div class="table-scroll">
+        <table class="datatable" id="categoryTable"></table>
+      </div>
+    </div>
+    <div class="card">
+      <h2>By Mode of Payment</h2>
+      <div class="table-scroll">
+        <table class="datatable" id="modeTable"></table>
+      </div>
+    </div>
+  </section>
+
+  <!-- BUDGET TAB -->
+  <section class="tab" id="tab-budget">
+    <div class="card">
+      <h2>Monthly Budget</h2>
+      <div class="field">
+        <label for="budgetMonth">Month</label>
+        <input type="month" id="budgetMonth">
+      </div>
+      <div class="note">
+        Download the template, fill in <strong>Budgeted Amount</strong> against each ledger in Excel, then import it back. Re-importing updates only the rows present in the file — everything else stays as is.
+      </div>
+      <button class="btn-secondary" id="btnDownloadBudgetTemplate" style="margin-bottom:10px;">Download Excel Template</button>
+      <div class="field">
+        <label for="budgetFileInput">Import Filled Template</label>
+        <input type="file" id="budgetFileInput" accept=".xlsx,.xls">
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Expense — Budget vs Actual</h2>
+      <div class="table-scroll">
+        <table class="datatable" id="budgetExpenseTable"></table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Income — Budget vs Target</h2>
+      <div class="table-scroll">
+        <table class="datatable" id="budgetIncomeTable"></table>
+      </div>
+    </div>
+  </section>
+
+  <!-- EXPORT TAB -->
+  <section class="tab" id="tab-export">
+    <div class="card">
+      <h2>Export for Tally Prime</h2>
+      <div class="note">
+        Format used: one row per ledger leg (two rows per voucher) —
+        <strong>Date, Voucher Type, Voucher No, Ledger Name, Amount, Dr/Cr, Narration</strong>.
+        Expenses post as <strong>Payment</strong> vouchers, income as <strong>Receipt</strong> vouchers, and inter-mode transfers post as <strong>Contra</strong> vouchers.
+        Import this CSV via Tally Prime's Excel/CSV voucher import. Tell me if your import template uses a different column order and I'll adjust it.
+      </div>
+      <div class="row2">
+        <div class="field">
+          <label for="exFrom">From date</label>
+          <input type="date" id="exFrom">
+        </div>
+        <div class="field">
+          <label for="exTo">To date</label>
+          <input type="date" id="exTo">
+        </div>
+      </div>
+      <button class="btn-secondary" id="btnPreviewExport" style="margin-bottom:10px;">Preview</button>
+      <button class="btn-primary" id="btnDownloadCsv">Download CSV for Tally Import</button>
+    </div>
+    <div class="card" id="exportPreviewCard" style="display:none;">
+      <h2>Preview (<span id="exportRowCount">0</span> rows)</h2>
+      <div class="table-scroll">
+        <table class="datatable" id="exportTable"></table>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<nav class="bottomnav" id="bottomNav">
+  <button data-tab="tab-add" class="active">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    Add
+    <span class="nav-dot"></span>
+  </button>
+  <button data-tab="tab-register">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+    Register
+    <span class="nav-dot"></span>
+  </button>
+  <button data-tab="tab-summary">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M12 20V4M20 20v-7"/></svg>
+    Summary
+    <span class="nav-dot"></span>
+  </button>
+  <button data-tab="tab-budget">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 11-9-9M21 12h-9V3"/></svg>
+    Budget
+    <span class="nav-dot"></span>
+  </button>
+  <button data-tab="tab-export">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/></svg>
+    Export
+    <span class="nav-dot"></span>
+  </button>
+</nav>
+
+<!-- SETTINGS MODAL -->
+<div class="modal-overlay hidden" id="settingsModal">
+  <div class="modal-sheet">
+    <div class="modal-sheet-head">
+      <h3>Categories &amp; Modes</h3>
+      <button class="modal-close" id="closeSettings">×</button>
+    </div>
+
+    <div class="settings-section">
+      <h4>Expense Ledgers</h4>
+      <div class="taglist" id="expenseTagList"></div>
+      <div class="field-inline-add">
+        <input type="text" id="newExpenseLedger" placeholder="Add expense ledger…">
+        <button class="mini-btn" id="addExpenseLedgerBtn">+</button>
+      </div>
+    </div>
+
+    <div class="settings-section">
+      <h4>Income Ledgers</h4>
+      <div class="taglist" id="incomeTagList"></div>
+      <div class="field-inline-add">
+        <input type="text" id="newIncomeLedger" placeholder="Add income ledger…">
+        <button class="mini-btn" id="addIncomeLedgerBtn">+</button>
+      </div>
+    </div>
+
+    <div class="settings-section">
+      <h4>Modes of Payment</h4>
+      <div class="taglist" id="modeTagList"></div>
+      <div class="field-inline-add">
+        <input type="text" id="newMode" placeholder="Add payment mode…">
+        <button class="mini-btn" id="addModeBtn">+</button>
+      </div>
+    </div>
+
+    <div class="settings-section">
+      <h4>Google Sheets Sync</h4>
+      <div class="note" style="margin-bottom:10px;">
+        Paste the Web App URL from your deployed Apps Script. Entries will push to your Sheet automatically. Keep this URL private — anyone who has it can write to that Sheet.
+      </div>
+      <div class="field">
+        <label for="sheetsUrl">Web App URL</label>
+        <input type="url" id="sheetsUrl" placeholder="https://script.google.com/macros/s/…/exec">
+      </div>
+      <div class="field" style="display:flex; align-items:center; gap:8px;">
+        <input type="checkbox" id="sheetsAuto" style="width:auto;">
+        <label for="sheetsAuto" style="margin:0; text-transform:none; font-weight:500; font-size:13px;">Auto-sync new entries, edits &amp; deletes</label>
+      </div>
+      <div id="sheetsStatus" style="font-size:12px; color:var(--ink-faint); margin-bottom:10px;">Not connected yet.</div>
+      <button class="btn-secondary" id="btnSaveSheetsUrl" style="margin-bottom:8px;">Save URL</button>
+      <button class="btn-secondary" id="btnPushAll" style="margin-bottom:8px;">Push All Entries to Sheet</button>
+      <button class="btn-secondary" id="btnPullAll">Restore from Sheet (overwrites local data)</button>
+    </div>
+  </div>
+</div>
+
+<!-- EDIT ENTRY MODAL -->
+<div class="modal-overlay hidden" id="editModal">
+  <div class="modal-sheet">
+    <div class="modal-sheet-head">
+      <h3>Edit Entry — <span id="editVoucherNo" style="font-family:var(--mono);"></span></h3>
+      <button class="modal-close" id="closeEdit">×</button>
+    </div>
+    <form id="editForm">
+      <div class="type-toggle" id="editTypeToggle">
+        <button type="button" data-type="Expense" class="sel-expense">Expense</button>
+        <button type="button" data-type="Income">Income</button>
+        <button type="button" data-type="Transfer">Transfer</button>
+      </div>
+      <div class="row2">
+        <div class="field">
+          <label for="e-date">Date</label>
+          <input type="date" id="e-date" required>
+        </div>
+        <div class="field">
+          <label for="e-amount">Amount (₹)</label>
+          <input type="number" id="e-amount" min="0.01" step="0.01" required>
+        </div>
+      </div>
+      <div class="field" id="e-ledgerFieldWrap">
+        <label for="e-ledger">Ledger / Category</label>
+        <select id="e-ledger" required></select>
+      </div>
+      <div class="field" id="e-modeFieldWrap">
+        <label for="e-mode">Mode of Payment</label>
+        <select id="e-mode" required></select>
+      </div>
+      <div class="field hidden" id="e-transferFieldWrap">
+        <label>Transfer Between Modes</label>
+        <div class="transfer-arrow-row">
+          <div class="field" style="flex:1;margin-bottom:0;">
+            <label for="e-frommode" style="font-size:10.5px;">From</label>
+            <select id="e-frommode"></select>
+          </div>
+          <span class="arrow-glyph">→</span>
+          <div class="field" style="flex:1;margin-bottom:0;">
+            <label for="e-tomode" style="font-size:10.5px;">To</label>
+            <select id="e-tomode"></select>
+          </div>
+        </div>
+      </div>
+      <div class="field" id="e-partyFieldWrap">
+        <label for="e-party">Party Name</label>
+        <input type="text" id="e-party">
+      </div>
+      <div class="field">
+        <label for="e-narration">Narration</label>
+        <textarea id="e-narration"></textarea>
+      </div>
+      <button type="submit" class="btn-primary">Update Entry</button>
+    </form>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  const STORAGE_KEY = 'catrack:data';
+  let data = null;
+  let currentTab = 'tab-add';
+  let addType = 'Expense';
+  let editType = 'Expense';
+  let editingId = null;
+
+  function defaultData(){
+    return {
+      transactions: [],
+      categories: {
+        Expense: ["Office Supplies","Travel & Conveyance","Rent","Utilities","Professional Fees Paid","Salaries & Wages","Repairs & Maintenance","Bank Charges","Printing & Stationery","Miscellaneous Expenses"],
+        Income: ["Professional Fees Received","Consulting Income","Interest Income","Other Income"]
+      },
+      modes: ["Cash","Bank Transfer","UPI","Credit Card","Debit Card","Cheque"],
+      counters: { Payment: 0, Receipt: 0, Contra: 0 },
+      sync: { url: '', auto: true, lastSync: null },
+      budgets: {} // { "YYYY-MM": { "Expense|LedgerName": amount, "Income|LedgerName": amount } }
+    };
+  }
+
+  function todayStr(){
+    const d = new Date();
+    return d.toISOString().slice(0,10);
+  }
+
+  // ---------------- Storage (real browser localStorage — this build runs as its own hosted page,
+  // not inside a Claude artifact, so localStorage is available and persists per-device) ----------------
+  async function loadData(){
+    try{
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if(raw){
+        const parsed = JSON.parse(raw);
+        const dflt = defaultData();
+        return Object.assign(dflt, parsed, {
+          categories: Object.assign(dflt.categories, parsed.categories || {}),
+          counters: Object.assign(dflt.counters, parsed.counters || {}),
+          sync: Object.assign(dflt.sync, parsed.sync || {}),
+          budgets: parsed.budgets || {}
+        });
+      }
+      return defaultData();
+    }catch(e){
+      return defaultData();
+    }
+  }
+
+  async function saveData(){
+    try{
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    }catch(e){
+      showToast('Save failed — your device storage may be full.');
+    }
+  }
+
+  // ---------------- Utilities ----------------
+  function fmtMoney(n){
+    const num = Number(n)||0;
+    return '₹' + num.toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2});
+  }
+  function toDMY(iso){
+    if(!iso) return '';
+    const [y,m,d] = iso.split('-');
+    return `${d}-${m}-${y}`;
+  }
+  function csvEscape(val){
+    const s = String(val ?? '');
+    if(/[",\r\n]/.test(s)) return '"' + s.replace(/"/g,'""') + '"';
+    return s;
+  }
+  function uid(){
+    return 'tx_' + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+  }
+  let toastTimer = null;
+  function showToast(msg){
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(()=> t.classList.remove('show'), 2400);
+  }
+
+  const VOUCHER_PREFIX = { Payment:'PMT', Receipt:'RCT', Contra:'CTR' };
+  function nextVoucherNo(voucherType){
+    data.counters[voucherType] = (data.counters[voucherType]||0) + 1;
+    const prefix = VOUCHER_PREFIX[voucherType] || 'GEN';
+    return `${prefix}-${String(data.counters[voucherType]).padStart(4,'0')}`;
+  }
+
+  // ---------------- Select population ----------------
+  function fillSelect(sel, list, keepValue){
+    const prev = keepValue !== undefined ? keepValue : sel.value;
+    sel.innerHTML = list.map(v=>`<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
+    if(list.includes(prev)) sel.value = prev;
+  }
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function refreshAddFormSelects(){
+    if(addType!=='Transfer') fillSelect(document.getElementById('f-ledger'), data.categories[addType]);
+    fillSelect(document.getElementById('f-mode'), data.modes);
+    fillSelect(document.getElementById('f-frommode'), data.modes);
+    fillSelect(document.getElementById('f-tomode'), data.modes);
+    // default "to" to the second mode if possible, so From != To out of the box
+    const toSel = document.getElementById('f-tomode');
+    const fromSel = document.getElementById('f-frommode');
+    if(data.modes.length>1 && fromSel.value===toSel.value){
+      const other = data.modes.find(m=>m!==fromSel.value);
+      if(other) toSel.value = other;
+    }
+  }
+  function refreshEditFormSelects(){
+    if(editType!=='Transfer') fillSelect(document.getElementById('e-ledger'), data.categories[editType]);
+    fillSelect(document.getElementById('e-mode'), data.modes);
+    fillSelect(document.getElementById('e-frommode'), data.modes);
+    fillSelect(document.getElementById('e-tomode'), data.modes);
+  }
+  function refreshFilterModeSelect(){
+    const sel = document.getElementById('filterMode');
+    const prev = sel.value;
+    sel.innerHTML = '<option value="All">All modes</option>' + data.modes.map(m=>`<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
+    if(data.modes.includes(prev)) sel.value = prev;
+  }
+
+  // ---------------- Tabs ----------------
+  function switchTab(tabId){
+    currentTab = tabId;
+    document.querySelectorAll('.tab').forEach(el=>el.classList.toggle('active', el.id===tabId));
+    document.querySelectorAll('#bottomNav button').forEach(b=>b.classList.toggle('active', b.dataset.tab===tabId));
+    if(tabId==='tab-register') renderRegister();
+    if(tabId==='tab-summary') renderSummary();
+    if(tabId==='tab-budget') renderBudgetTab();
+  }
+
+  document.getElementById('bottomNav').addEventListener('click', e=>{
+    const btn = e.target.closest('button[data-tab]');
+    if(btn) switchTab(btn.dataset.tab);
+  });
+
+  // ---------------- Add form: type toggle ----------------
+  function typeColors(t){
+    if(t==='Expense') return {bg:'var(--debit-bg)', fg:'var(--debit)'};
+    if(t==='Income') return {bg:'var(--credit-bg)', fg:'var(--credit)'};
+    return {bg:'var(--stamp-bg)', fg:'var(--stamp)'};
+  }
+  function setAddType(t){
+    addType = t;
+    document.querySelectorAll('#typeToggle button').forEach(b=>{
+      b.style.background=''; b.style.color='';
+      if(b.dataset.type===t){
+        const c = typeColors(t);
+        b.style.background=c.bg; b.style.color=c.fg;
+      }
+    });
+    const isTransfer = t==='Transfer';
+    document.getElementById('ledgerFieldWrap').classList.toggle('hidden', isTransfer);
+    document.getElementById('modeFieldWrap').classList.toggle('hidden', isTransfer);
+    document.getElementById('partyFieldWrap').classList.toggle('hidden', isTransfer);
+    document.getElementById('transferFieldWrap').classList.toggle('hidden', !isTransfer);
+    document.getElementById('f-ledger').required = !isTransfer;
+    document.getElementById('f-mode').required = !isTransfer;
+    refreshAddFormSelects();
+  }
+  document.getElementById('typeToggle').addEventListener('click', e=>{
+    const b = e.target.closest('button[data-type]');
+    if(b) setAddType(b.dataset.type);
+  });
+
+  function setEditType(t){
+    editType = t;
+    document.querySelectorAll('#editTypeToggle button').forEach(b=>{
+      b.style.background=''; b.style.color='';
+      if(b.dataset.type===t){
+        const c = typeColors(t);
+        b.style.background=c.bg; b.style.color=c.fg;
+      }
+    });
+    const isTransfer = t==='Transfer';
+    document.getElementById('e-ledgerFieldWrap').classList.toggle('hidden', isTransfer);
+    document.getElementById('e-modeFieldWrap').classList.toggle('hidden', isTransfer);
+    document.getElementById('e-partyFieldWrap').classList.toggle('hidden', isTransfer);
+    document.getElementById('e-transferFieldWrap').classList.toggle('hidden', !isTransfer);
+    document.getElementById('e-ledger').required = !isTransfer;
+    document.getElementById('e-mode').required = !isTransfer;
+    refreshEditFormSelects();
+  }
+  document.getElementById('editTypeToggle').addEventListener('click', e=>{
+    const b = e.target.closest('button[data-type]');
+    if(b) setEditType(b.dataset.type);
+  });
+
+  // ---------------- Passbook ----------------
+  function updatePassbook(){
+    let income=0, expense=0;
+    data.transactions.forEach(t=>{
+      if(t.type==='Income') income += t.amount;
+      else if(t.type==='Expense') expense += t.amount;
+    });
+    document.getElementById('sumIncome').textContent = fmtMoney(income);
+    document.getElementById('sumExpense').textContent = fmtMoney(expense);
+    const net = income-expense;
+    const netEl = document.getElementById('sumNet');
+    netEl.textContent = fmtMoney(Math.abs(net));
+    netEl.classList.remove('debit','credit');
+    netEl.classList.add(net<0 ? 'debit':'credit');
+    document.getElementById('netStampTag').textContent = net<0 ? 'DR' : 'CR';
+  }
+
+  // ---------------- Add entry ----------------
+  document.getElementById('f-date').value = todayStr();
+
+  document.getElementById('entryForm').addEventListener('submit', async e=>{
+    e.preventDefault();
+    const date = document.getElementById('f-date').value;
+    const amount = parseFloat(document.getElementById('f-amount').value);
+    let narration = document.getElementById('f-narration').value.trim();
+
+    if(!date || !(amount>0)){
+      showToast('Please fill date and amount.');
+      return;
+    }
+
+    let tx;
+    if(addType==='Transfer'){
+      const fromMode = document.getElementById('f-frommode').value;
+      const toMode = document.getElementById('f-tomode').value;
+      if(!fromMode || !toMode){
+        showToast('Please pick both modes.');
+        return;
+      }
+      if(fromMode===toMode){
+        showToast('From and To modes must be different.');
+        return;
+      }
+      if(!narration) narration = `Being funds transferred from ${fromMode} to ${toMode}`;
+      const voucherType = 'Contra';
+      const voucherNo = nextVoucherNo(voucherType);
+      tx = { id: uid(), voucherType, voucherNo, date, type:'Transfer', ledger:'', mode:'', fromMode, toMode, party:'', narration, amount };
+    } else {
+      const ledger = document.getElementById('f-ledger').value;
+      const mode = document.getElementById('f-mode').value;
+      const party = document.getElementById('f-party').value.trim();
+      if(!ledger || !mode){
+        showToast('Please fill ledger and mode.');
+        return;
+      }
+      if(!narration){
+        narration = addType==='Expense'
+          ? `Being ${ledger} paid via ${mode}${party? ' to '+party:''}`
+          : `Being ${ledger} received via ${mode}${party? ' from '+party:''}`;
+      }
+      const voucherType = addType==='Expense' ? 'Payment' : 'Receipt';
+      const voucherNo = nextVoucherNo(voucherType);
+      tx = { id: uid(), voucherType, voucherNo, date, type:addType, ledger, mode, party, narration, amount };
+    }
+
+    data.transactions.push(tx);
+    document.getElementById('btnSubmitEntry').disabled = true;
+    await saveData();
+    document.getElementById('btnSubmitEntry').disabled = false;
+    updatePassbook();
+    showToast(`Saved ${tx.voucherNo} — ${fmtMoney(amount)}`);
+    if(data.sync.auto && data.sync.url) pushOne(tx, 'upsert');
+    // reset amount/party/narration, keep date/ledger/mode for fast repeat entry
+    document.getElementById('f-amount').value = '';
+    document.getElementById('f-party').value = '';
+    document.getElementById('f-narration').value = '';
+  });
+
+  document.getElementById('btnAddLedgerQuick').addEventListener('click', async ()=>{
+    const name = prompt(`New ${addType.toLowerCase()} ledger name:`);
+    if(name && name.trim()){
+      const clean = name.trim();
+      if(!data.categories[addType].includes(clean)){
+        data.categories[addType].push(clean);
+        await saveData();
+      }
+      refreshAddFormSelects();
+      document.getElementById('f-ledger').value = clean;
+    }
+  });
+  document.getElementById('btnAddModeQuick').addEventListener('click', async ()=>{
+    const name = prompt('New payment mode name:');
+    if(name && name.trim()){
+      const clean = name.trim();
+      if(!data.modes.includes(clean)){
+        data.modes.push(clean);
+        await saveData();
+      }
+      refreshAddFormSelects();
+      refreshFilterModeSelect();
+      document.getElementById('f-mode').value = clean;
+    }
+  });
+
+  // ---------------- Register ----------------
+  let confirmDeleteId = null;
+  function getFilteredTransactions(){
+    const type = document.getElementById('filterType').value;
+    const mode = document.getElementById('filterMode').value;
+    const from = document.getElementById('filterFrom').value;
+    const to = document.getElementById('filterTo').value;
+    return data.transactions
+      .filter(t=> type==='All' || t.type===type)
+      .filter(t=> mode==='All' || t.mode===mode || t.fromMode===mode || t.toMode===mode)
+      .filter(t=> !from || t.date>=from)
+      .filter(t=> !to || t.date<=to)
+      .sort((a,b)=> b.date.localeCompare(a.date) || b.voucherNo.localeCompare(a.voucherNo));
+  }
+
+  function renderRegister(){
+    refreshFilterModeSelect();
+    const list = getFilteredTransactions();
+    const container = document.getElementById('registerList');
+    if(list.length===0){
+      container.innerHTML = '<div class="empty-state">No entries match these filters yet.</div>';
+      return;
+    }
+    container.innerHTML = list.map(t=>{
+      const cls = t.type==='Expense' ? 'expense' : t.type==='Income' ? 'income' : 'transfer';
+      const sign = t.type==='Expense' ? '−' : t.type==='Income' ? '+' : '⇄';
+      const isConfirming = confirmDeleteId===t.id;
+      const ledgerLabel = t.type==='Transfer' ? `${escapeHtml(t.fromMode)} → ${escapeHtml(t.toMode)}` : escapeHtml(t.ledger);
+      const metaLine = t.type==='Transfer' ? `${t.voucherNo} · ${toDMY(t.date)}` : `${t.voucherNo} · ${toDMY(t.date)} · ${escapeHtml(t.mode)}`;
+      return `
+      <div class="ledger-row ${cls}" data-id="${t.id}">
+        <div class="lr-main">
+          <div class="lr-top">
+            <div class="lr-ledger">${ledgerLabel}</div>
+            <div class="lr-amt ${cls}">${sign}${fmtMoney(t.amount)}</div>
+          </div>
+          <div class="lr-sub">
+            <div class="lr-meta">${metaLine}</div>
+          </div>
+          ${t.narration ? `<div class="lr-narration">${escapeHtml(t.narration)}</div>` : ''}
+        </div>
+        <div class="lr-actions">
+          <button class="icon-btn" data-action="edit" data-id="${t.id}">Edit</button>
+          <button class="icon-btn danger ${isConfirming?'confirming':''}" data-action="delete" data-id="${t.id}">${isConfirming?'Confirm?':'Delete'}</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  document.getElementById('registerList').addEventListener('click', async e=>{
+    const btn = e.target.closest('button[data-action]');
+    if(!btn) return;
+    const id = btn.dataset.id;
+    if(btn.dataset.action==='edit'){
+      openEditModal(id);
+    } else if(btn.dataset.action==='delete'){
+      if(confirmDeleteId===id){
+        data.transactions = data.transactions.filter(t=>t.id!==id);
+        confirmDeleteId = null;
+        await saveData();
+        updatePassbook();
+        renderRegister();
+        showToast('Entry deleted');
+        if(data.sync.auto && data.sync.url) pushOne({id}, 'delete');
+      } else {
+        confirmDeleteId = id;
+        renderRegister();
+        setTimeout(()=>{ if(confirmDeleteId===id){ confirmDeleteId=null; renderRegister(); } }, 3000);
+      }
+    }
+  });
+
+  ['filterType','filterMode','filterFrom','filterTo'].forEach(id=>{
+    document.getElementById(id).addEventListener('change', renderRegister);
+  });
+
+  // ---------------- Edit modal ----------------
+  function openEditModal(id){
+    const t = data.transactions.find(x=>x.id===id);
+    if(!t) return;
+    editingId = id;
+    setEditType(t.type);
+    document.getElementById('editVoucherNo').textContent = t.voucherNo;
+    document.getElementById('e-date').value = t.date;
+    document.getElementById('e-amount').value = t.amount;
+    refreshEditFormSelects();
+    if(t.type==='Transfer'){
+      document.getElementById('e-frommode').value = t.fromMode;
+      document.getElementById('e-tomode').value = t.toMode;
+    } else {
+      document.getElementById('e-ledger').value = t.ledger;
+      document.getElementById('e-mode').value = t.mode;
+    }
+    document.getElementById('e-party').value = t.party || '';
+    document.getElementById('e-narration').value = t.narration || '';
+    document.getElementById('editModal').classList.remove('hidden');
+  }
+  document.getElementById('closeEdit').addEventListener('click', ()=>{
+    document.getElementById('editModal').classList.add('hidden');
+    editingId = null;
+  });
+
+  document.getElementById('editForm').addEventListener('submit', async e=>{
+    e.preventDefault();
+    const t = data.transactions.find(x=>x.id===editingId);
+    if(!t) return;
+    const newType = editType;
+    const date = document.getElementById('e-date').value;
+    const amount = parseFloat(document.getElementById('e-amount').value);
+    if(!date || !(amount>0)){ showToast('Please fill date and amount.'); return; }
+
+    if(newType==='Transfer'){
+      const fromMode = document.getElementById('e-frommode').value;
+      const toMode = document.getElementById('e-tomode').value;
+      if(fromMode===toMode){ showToast('From and To modes must be different.'); return; }
+      // renumber voucher if the type changed away from/into Contra
+      if(t.voucherType !== 'Contra') t.voucherNo = nextVoucherNo('Contra');
+      t.type = 'Transfer'; t.voucherType = 'Contra';
+      t.fromMode = fromMode; t.toMode = toMode;
+      t.ledger = ''; t.mode = ''; t.party = '';
+    } else {
+      const ledger = document.getElementById('e-ledger').value;
+      const mode = document.getElementById('e-mode').value;
+      if(!ledger || !mode){ showToast('Please fill ledger and mode.'); return; }
+      const newVoucherType = newType==='Expense' ? 'Payment' : 'Receipt';
+      if(t.voucherType !== newVoucherType) t.voucherNo = nextVoucherNo(newVoucherType);
+      t.type = newType; t.voucherType = newVoucherType;
+      t.ledger = ledger; t.mode = mode;
+      t.party = document.getElementById('e-party').value.trim();
+      delete t.fromMode; delete t.toMode;
+    }
+    t.date = date;
+    t.amount = amount;
+    t.narration = document.getElementById('e-narration').value.trim();
+    await saveData();
+    document.getElementById('editModal').classList.add('hidden');
+    editingId = null;
+    updatePassbook();
+    renderRegister();
+    showToast(`${t.voucherNo} updated`);
+    if(data.sync.auto && data.sync.url) pushOne(t, 'upsert');
+  });
+
+  // ---------------- Summary ----------------
+  function renderSummary(){
+    let income=0, expense=0, transferVol=0;
+    const byCat = {}; // key: type|ledger  (Expense/Income only)
+    const byMode = {}; // key: mode -> {in, out}
+
+    function ensureMode(m){ if(!byMode[m]) byMode[m] = {in:0, out:0}; }
+
+    data.transactions.forEach(t=>{
+      if(t.type==='Income'){
+        income += t.amount;
+        const ck = t.type+'|'+t.ledger;
+        byCat[ck] = (byCat[ck]||0) + t.amount;
+        ensureMode(t.mode); byMode[t.mode].in += t.amount;
+      } else if(t.type==='Expense'){
+        expense += t.amount;
+        const ck = t.type+'|'+t.ledger;
+        byCat[ck] = (byCat[ck]||0) + t.amount;
+        ensureMode(t.mode); byMode[t.mode].out += t.amount;
+      } else if(t.type==='Transfer'){
+        transferVol += t.amount;
+        ensureMode(t.fromMode); byMode[t.fromMode].out += t.amount;
+        ensureMode(t.toMode); byMode[t.toMode].in += t.amount;
+      }
+    });
+
+    const net = income - expense;
+    document.getElementById('overviewTable').innerHTML = `
+      <tr><th>Item</th><th style="text-align:right;">Amount</th></tr>
+      <tr><td>Total Income</td><td class="num amt-credit">${fmtMoney(income)}</td></tr>
+      <tr><td>Total Expense</td><td class="num amt-debit">${fmtMoney(expense)}</td></tr>
+      <tr class="total-row"><td>Net Balance</td><td class="num ${net<0?'amt-debit':'amt-credit'}">${fmtMoney(net)}</td></tr>
+      <tr><td>Total Transfers (Contra, informational)</td><td class="num">${fmtMoney(transferVol)}</td></tr>
+    `;
+
+    const catRows = Object.keys(byCat).sort((a,b)=>byCat[b]-byCat[a]).map(k=>{
+      const [type, ledger] = k.split('|');
+      const cls = type==='Expense' ? 'amt-debit':'amt-credit';
+      return `<tr><td>${escapeHtml(ledger)}</td><td>${type}</td><td class="num ${cls}">${fmtMoney(byCat[k])}</td></tr>`;
+    }).join('');
+    document.getElementById('categoryTable').innerHTML = `
+      <tr><th>Ledger</th><th>Type</th><th style="text-align:right;">Total</th></tr>
+      ${catRows || '<tr><td colspan="3" style="color:var(--ink-faint);">No entries yet</td></tr>'}
+    `;
+
+    const modeRows = Object.keys(byMode).sort().map(m=>{
+      const row = byMode[m];
+      const net = row.in - row.out;
+      return `<tr><td>${escapeHtml(m)}</td><td class="num amt-credit">${fmtMoney(row.in)}</td><td class="num amt-debit">${fmtMoney(row.out)}</td><td class="num ${net<0?'amt-debit':'amt-credit'}">${fmtMoney(net)}</td></tr>`;
+    }).join('');
+    document.getElementById('modeTable').innerHTML = `
+      <tr><th>Mode</th><th style="text-align:right;">In</th><th style="text-align:right;">Out</th><th style="text-align:right;">Net</th></tr>
+      ${modeRows || '<tr><td colspan="4" style="color:var(--ink-faint);">No entries yet</td></tr>'}
+    `;
+  }
+
+  // ---------------- Budget ----------------
+  function currentMonthStr(){
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0');
+  }
+  document.getElementById('budgetMonth').value = currentMonthStr();
+
+  function getBudgetMonth(){
+    return document.getElementById('budgetMonth').value || currentMonthStr();
+  }
+
+  document.getElementById('btnDownloadBudgetTemplate').addEventListener('click', ()=>{
+    if(typeof XLSX === 'undefined'){ showToast('Excel library failed to load — check your connection.'); return; }
+    const month = getBudgetMonth();
+    const rows = [];
+    data.categories.Expense.forEach(led=> rows.push({ Month: month, Type: 'Expense', Ledger: led, 'Budgeted Amount': '' }));
+    data.categories.Income.forEach(led=> rows.push({ Month: month, Type: 'Income', Ledger: led, 'Budgeted Amount': '' }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [{wch:10},{wch:10},{wch:30},{wch:16}];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Budget');
+    XLSX.writeFile(wb, `Budget_Template_${month}.xlsx`);
+    showToast('Template downloaded — fill it in and import it back');
+  });
+
+  document.getElementById('budgetFileInput').addEventListener('change', async e=>{
+    const file = e.target.files[0];
+    if(!file) return;
+    if(typeof XLSX === 'undefined'){ showToast('Excel library failed to load — check your connection.'); e.target.value=''; return; }
+    try{
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, {type:'array'});
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const json = XLSX.utils.sheet_to_json(sheet);
+      let count = 0;
+      json.forEach(r=>{
+        const month = String(r.Month||'').trim();
+        const type = String(r.Type||'').trim();
+        const ledger = String(r.Ledger||'').trim();
+        const amtRaw = r['Budgeted Amount'];
+        const amt = parseFloat(amtRaw);
+        if(month && (type==='Expense'||type==='Income') && ledger && !isNaN(amt) && amt>=0){
+          if(!data.budgets[month]) data.budgets[month] = {};
+          data.budgets[month][type+'|'+ledger] = amt;
+          count++;
+        }
+      });
+      await saveData();
+      renderBudgetTab();
+      showToast(count ? `Imported ${count} budget line(s)` : 'No valid rows found — check the template format');
+    }catch(err){
+      showToast('Could not read that file — please use the downloaded template format.');
+    }
+    e.target.value = '';
+  });
+
+  document.getElementById('budgetMonth').addEventListener('change', renderBudgetTab);
+
+  function getLedgerSetForBudget(type, month){
+    const set = new Set(data.categories[type]);
+    const monthBudgets = data.budgets[month] || {};
+    Object.keys(monthBudgets).forEach(k=>{
+      const [t, l] = k.split('|');
+      if(t===type) set.add(l);
+    });
+    return Array.from(set);
+  }
+
+  function pctBarColor(pct, isExpense){
+    if(isExpense){
+      if(pct>100) return 'var(--debit)';
+      if(pct>=80) return 'var(--stamp)';
+      return 'var(--credit)';
+    } else {
+      if(pct>=100) return 'var(--credit)';
+      if(pct>=60) return 'var(--stamp)';
+      return 'var(--debit)';
+    }
+  }
+
+  function renderBudgetSection(tableId, type){
+    const month = getBudgetMonth();
+    const isExpense = type==='Expense';
+    const ledgers = getLedgerSetForBudget(type, month).sort();
+    const monthBudgets = data.budgets[month] || {};
+
+    // actuals for the month
+    const actuals = {};
+    data.transactions.forEach(t=>{
+      if(t.type===type && t.date && t.date.slice(0,7)===month){
+        actuals[t.ledger] = (actuals[t.ledger]||0) + t.amount;
+      }
+    });
+
+    let totalBudget = 0, totalActual = 0;
+    const rows = ledgers.map(led=>{
+      const budgeted = monthBudgets[type+'|'+led] || 0;
+      const actual = actuals[led] || 0;
+      totalBudget += budgeted; totalActual += actual;
+      const variance = isExpense ? (budgeted-actual) : (actual-budgeted);
+      const pct = budgeted>0 ? (actual/budgeted*100) : (actual>0 ? 999 : 0);
+      const pctDisplay = budgeted>0 ? `${pct.toFixed(0)}%` : (actual>0 ? '—' : '0%');
+      const barPct = Math.min(pct,100);
+      const varClass = isExpense
+        ? (variance<0 ? 'amt-debit':'amt-credit')
+        : (variance<0 ? 'amt-debit':'amt-credit');
+      return `<tr>
+        <td>${escapeHtml(led)}</td>
+        <td class="num"><input type="number" class="budget-input" min="0" step="0.01" value="${budgeted||''}" data-type="${type}" data-ledger="${escapeHtml(led)}" placeholder="0.00"></td>
+        <td class="num">${fmtMoney(actual)}</td>
+        <td class="num ${varClass}">${fmtMoney(Math.abs(variance))}${variance<0?' over':''}</td>
+        <td class="num"><span class="pct-bar-wrap"><span class="pct-bar" style="width:${barPct}%;background:${pctBarColor(pct,isExpense)};"></span></span>${pctDisplay}</td>
+      </tr>`;
+    }).join('');
+
+    const totalVariance = isExpense ? (totalBudget-totalActual) : (totalActual-totalBudget);
+    const totalVarClass = totalVariance<0 ? 'amt-debit':'amt-credit';
+
+    document.getElementById(tableId).innerHTML = `
+      <tr><th>Ledger</th><th style="text-align:right;">Budgeted</th><th style="text-align:right;">Actual</th><th style="text-align:right;">Variance</th><th style="text-align:right;">Used</th></tr>
+      ${rows || `<tr><td colspan="5" style="color:var(--ink-faint);">No ${type.toLowerCase()} ledgers yet</td></tr>`}
+      <tr class="total-row">
+        <td>Total</td>
+        <td class="num">${fmtMoney(totalBudget)}</td>
+        <td class="num">${fmtMoney(totalActual)}</td>
+        <td class="num ${totalVarClass}">${fmtMoney(Math.abs(totalVariance))}${totalVariance<0?' over':''}</td>
+        <td class="num"></td>
+      </tr>
+    `;
+  }
+
+  function renderBudgetTab(){
+    renderBudgetSection('budgetExpenseTable', 'Expense');
+    renderBudgetSection('budgetIncomeTable', 'Income');
+  }
+
+  document.querySelectorAll('#budgetExpenseTable, #budgetIncomeTable').forEach(table=>{
+    table.addEventListener('change', async e=>{
+      const inp = e.target.closest('.budget-input');
+      if(!inp) return;
+      const month = getBudgetMonth();
+      const type = inp.dataset.type;
+      const ledger = inp.dataset.ledger;
+      const val = parseFloat(inp.value);
+      if(!data.budgets[month]) data.budgets[month] = {};
+      if(!isNaN(val) && val>=0){
+        data.budgets[month][type+'|'+ledger] = val;
+      } else {
+        delete data.budgets[month][type+'|'+ledger];
+      }
+      await saveData();
+      renderBudgetTab();
+    });
+  });
+
+  // ---------------- Export ----------------
+  function buildTallyRows(list){
+    const rows = [["Date","Voucher Type","Voucher No","Ledger Name","Amount","Dr/Cr","Narration"]];
+    list.slice().sort((a,b)=> a.date.localeCompare(b.date) || a.voucherNo.localeCompare(b.voucherNo))
+      .forEach(t=>{
+        const d = toDMY(t.date);
+        const amt = Number(t.amount).toFixed(2);
+        if(t.type==='Expense'){
+          rows.push([d, t.voucherType, t.voucherNo, t.ledger, amt, 'Dr', t.narration]);
+          rows.push([d, t.voucherType, t.voucherNo, t.mode, amt, 'Cr', t.narration]);
+        } else if(t.type==='Income'){
+          rows.push([d, t.voucherType, t.voucherNo, t.mode, amt, 'Dr', t.narration]);
+          rows.push([d, t.voucherType, t.voucherNo, t.ledger, amt, 'Cr', t.narration]);
+        } else if(t.type==='Transfer'){
+          rows.push([d, t.voucherType, t.voucherNo, t.toMode, amt, 'Dr', t.narration]);
+          rows.push([d, t.voucherType, t.voucherNo, t.fromMode, amt, 'Cr', t.narration]);
+        }
+      });
+    return rows;
+  }
+
+  function getExportSubset(){
+    const from = document.getElementById('exFrom').value;
+    const to = document.getElementById('exTo').value;
+    return data.transactions
+      .filter(t=> !from || t.date>=from)
+      .filter(t=> !to || t.date<=to);
+  }
+
+  document.getElementById('btnPreviewExport').addEventListener('click', ()=>{
+    const subset = getExportSubset();
+    const rows = buildTallyRows(subset);
+    document.getElementById('exportRowCount').textContent = Math.max(rows.length-1,0);
+    const head = rows[0];
+    const body = rows.slice(1);
+    const table = document.getElementById('exportTable');
+    table.innerHTML = `<tr>${head.map(h=>`<th>${escapeHtml(h)}</th>`).join('')}</tr>` +
+      (body.length ? body.map(r=>`<tr>${r.map((c,i)=>`<td class="${i===4?'num':''}">${escapeHtml(c)}</td>`).join('')}</tr>`).join('')
+      : `<tr><td colspan="7" style="color:var(--ink-faint);">No entries in this date range</td></tr>`);
+    document.getElementById('exportPreviewCard').style.display = '';
+  });
+
+  document.getElementById('btnDownloadCsv').addEventListener('click', ()=>{
+    const subset = getExportSubset();
+    if(subset.length===0){ showToast('No entries in this date range.'); return; }
+    const rows = buildTallyRows(subset);
+    const csv = rows.map(r=>r.map(csvEscape).join(',')).join('\r\n');
+    const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const from = document.getElementById('exFrom').value || 'all';
+    const to = document.getElementById('exTo').value || 'all';
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Tally_Import_${from}_to_${to}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(()=>URL.revokeObjectURL(url), 1500);
+    showToast(`Exported ${subset.length} vouchers (${rows.length-1} rows)`);
+  });
+
+  // ---------------- Google Sheets sync ----------------
+  function fmtDateTime(iso){
+    if(!iso) return 'never';
+    return new Date(iso).toLocaleString('en-IN');
+  }
+  function renderSyncSettings(){
+    document.getElementById('sheetsUrl').value = data.sync.url || '';
+    document.getElementById('sheetsAuto').checked = !!data.sync.auto;
+    updateSyncStatus();
+  }
+  function updateSyncStatus(){
+    const el = document.getElementById('sheetsStatus');
+    if(!data.sync.url){ el.textContent = 'Not connected yet.'; return; }
+    el.textContent = data.sync.lastSync ? `Last synced: ${fmtDateTime(data.sync.lastSync)}` : 'Connected — not synced yet.';
+  }
+  async function pushOne(tx, op){
+    if(!data.sync.url) return;
+    try{
+      await fetch(data.sync.url, {
+        method:'POST',
+        headers:{'Content-Type':'text/plain;charset=utf-8'},
+        body: JSON.stringify(op==='delete' ? {op:'delete', id:tx.id} : {op:'upsert', tx})
+      });
+      data.sync.lastSync = new Date().toISOString();
+      await saveData();
+      updateSyncStatus();
+    }catch(e){
+      showToast('Sheet sync failed — check your connection or URL');
+    }
+  }
+  function recomputeCounters(){
+    const c = {Payment:0, Receipt:0, Contra:0};
+    data.transactions.forEach(t=>{
+      const m = /(\d+)$/.exec(t.voucherNo||'');
+      if(m){
+        const n = parseInt(m[1],10);
+        if(c[t.voucherType]!==undefined && n>c[t.voucherType]) c[t.voucherType]=n;
+      }
+    });
+    data.counters = c;
+  }
+
+  document.getElementById('btnSaveSheetsUrl').addEventListener('click', async ()=>{
+    data.sync.url = document.getElementById('sheetsUrl').value.trim();
+    data.sync.auto = document.getElementById('sheetsAuto').checked;
+    await saveData();
+    updateSyncStatus();
+    showToast(data.sync.url ? 'Sheets URL saved' : 'Sheets URL cleared');
+  });
+  document.getElementById('sheetsAuto').addEventListener('change', async e=>{
+    data.sync.auto = e.target.checked;
+    await saveData();
+  });
+
+  document.getElementById('btnPushAll').addEventListener('click', async ()=>{
+    const url = document.getElementById('sheetsUrl').value.trim() || data.sync.url;
+    if(!url){ showToast('Add your Sheets URL first.'); return; }
+    data.sync.url = url;
+    const btn = document.getElementById('btnPushAll');
+    btn.disabled = true; btn.textContent = 'Pushing…';
+    try{
+      await fetch(url, {
+        method:'POST',
+        headers:{'Content-Type':'text/plain;charset=utf-8'},
+        body: JSON.stringify({op:'bulk', txs:data.transactions})
+      });
+      data.sync.lastSync = new Date().toISOString();
+      await saveData();
+      updateSyncStatus();
+      showToast(`Pushed ${data.transactions.length} entries to Sheet`);
+    }catch(e){
+      showToast('Push failed — check the URL and try again');
+    }finally{
+      btn.disabled = false; btn.textContent = 'Push All Entries to Sheet';
+    }
+  });
+
+  let pullConfirming = false;
+  document.getElementById('btnPullAll').addEventListener('click', async ()=>{
+    const url = document.getElementById('sheetsUrl').value.trim() || data.sync.url;
+    if(!url){ showToast('Add your Sheets URL first.'); return; }
+    const btn = document.getElementById('btnPullAll');
+    if(!pullConfirming){
+      pullConfirming = true;
+      btn.textContent = 'Tap again to confirm — this replaces local data';
+      setTimeout(()=>{ if(pullConfirming){ pullConfirming=false; btn.textContent='Restore from Sheet (overwrites local data)'; } }, 4000);
+      return;
+    }
+    pullConfirming = false;
+    data.sync.url = url;
+    btn.disabled = true; btn.textContent = 'Restoring…';
+    try{
+      const res = await fetch(url);
+      const rows = await res.json();
+      data.transactions = rows.map(r=>({
+        id: r.id, voucherNo: r.voucherNo, voucherType: r.voucherType, date: r.date, type: r.type,
+        ledger: r.ledger||'', mode: r.mode||'', fromMode: r.fromMode||undefined, toMode: r.toMode||undefined,
+        party: r.party||'', narration: r.narration||'', amount: Number(r.amount)||0
+      }));
+      recomputeCounters();
+      data.sync.lastSync = new Date().toISOString();
+      await saveData();
+      updatePassbook();
+      renderRegister();
+      updateSyncStatus();
+      showToast(`Restored ${data.transactions.length} entries from Sheet`);
+    }catch(e){
+      showToast('Restore failed — check the URL and sharing settings');
+    }finally{
+      btn.disabled = false; btn.textContent = 'Restore from Sheet (overwrites local data)';
+    }
+  });
+
+  // ---------------- Settings modal ----------------
+  document.getElementById('btnSettings').addEventListener('click', ()=>{
+    renderSettingsModal();
+    renderSyncSettings();
+    document.getElementById('settingsModal').classList.remove('hidden');
+  });
+  document.getElementById('closeSettings').addEventListener('click', ()=>{
+    document.getElementById('settingsModal').classList.add('hidden');
+  });
+
+  function renderSettingsModal(){
+    renderTagList('expenseTagList', data.categories.Expense, (name)=>removeCategory('Expense', name));
+    renderTagList('incomeTagList', data.categories.Income, (name)=>removeCategory('Income', name));
+    renderTagList('modeTagList', data.modes, (name)=>removeMode(name));
+  }
+  function renderTagList(containerId, list, onRemove){
+    const c = document.getElementById(containerId);
+    c.innerHTML = list.map(name=>`<span class="tag" data-name="${escapeHtml(name)}">${escapeHtml(name)}<button data-name="${escapeHtml(name)}">×</button></span>`).join('');
+    c.querySelectorAll('button').forEach(btn=>{
+      btn.addEventListener('click', ()=> onRemove(btn.dataset.name));
+    });
+  }
+  async function removeCategory(type, name){
+    const inUse = data.transactions.some(t=>t.type===type && t.ledger===name);
+    if(inUse){ showToast('Cannot remove — used by existing entries.'); return; }
+    data.categories[type] = data.categories[type].filter(n=>n!==name);
+    await saveData();
+    renderSettingsModal();
+    refreshAddFormSelects();
+  }
+  async function removeMode(name){
+    const inUse = data.transactions.some(t=>t.mode===name);
+    if(inUse){ showToast('Cannot remove — used by existing entries.'); return; }
+    data.modes = data.modes.filter(n=>n!==name);
+    await saveData();
+    renderSettingsModal();
+    refreshAddFormSelects();
+    refreshFilterModeSelect();
+  }
+
+  document.getElementById('addExpenseLedgerBtn').addEventListener('click', async ()=>{
+    const inp = document.getElementById('newExpenseLedger');
+    const v = inp.value.trim();
+    if(v && !data.categories.Expense.includes(v)){
+      data.categories.Expense.push(v);
+      await saveData();
+      inp.value='';
+      renderSettingsModal();
+      refreshAddFormSelects();
+    }
+  });
+  document.getElementById('addIncomeLedgerBtn').addEventListener('click', async ()=>{
+    const inp = document.getElementById('newIncomeLedger');
+    const v = inp.value.trim();
+    if(v && !data.categories.Income.includes(v)){
+      data.categories.Income.push(v);
+      await saveData();
+      inp.value='';
+      renderSettingsModal();
+      refreshAddFormSelects();
+    }
+  });
+  document.getElementById('addModeBtn').addEventListener('click', async ()=>{
+    const inp = document.getElementById('newMode');
+    const v = inp.value.trim();
+    if(v && !data.modes.includes(v)){
+      data.modes.push(v);
+      await saveData();
+      inp.value='';
+      renderSettingsModal();
+      refreshAddFormSelects();
+      refreshFilterModeSelect();
+    }
+  });
+
+  // ---------------- Init ----------------
+  async function init(){
+    data = await loadData();
+    setAddType('Expense');
+    refreshFilterModeSelect();
+    updatePassbook();
+    document.getElementById('loadingScreen').style.display = 'none';
+  }
+  init();
+
+  if('serviceWorker' in navigator){
+    window.addEventListener('load', ()=>{
+      navigator.serviceWorker.register('./service-worker.js').catch(()=>{});
+    });
+  }
+
+})();
+</script>
+</body>
+</html>
